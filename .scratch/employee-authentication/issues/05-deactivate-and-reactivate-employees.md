@@ -1,6 +1,6 @@
 # 05: Deactivate and reactivate employees
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 03 (Login rate limiting), 04 (Create and list employees)
 
