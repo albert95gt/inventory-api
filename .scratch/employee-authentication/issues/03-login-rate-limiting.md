@@ -1,6 +1,6 @@
 # 03: Login rate limiting
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 01 (First admin, login and authentication by default)
 
