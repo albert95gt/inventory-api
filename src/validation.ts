@@ -157,3 +157,18 @@ export function parseCreateEmployeeBody(body: unknown): NewEmployeeInput {
   }
   return { username, password, role };
 }
+
+/**
+ * Parses an `:id` path parameter. Only plain decimal digits are accepted, and
+ * the value must be a positive safe integer.
+ */
+export function parseIdParam(value: unknown): number {
+  const id =
+    typeof value === "string" && /^[0-9]+$/.test(value) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    throw new ValidationError([
+      { field: "id", message: "must be a positive integer" },
+    ]);
+  }
+  return id;
+}

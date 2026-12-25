@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import type { Db } from "../src/db/client.js";
-import { employees } from "../src/db/schema.js";
+import { employees, sessions } from "../src/db/schema.js";
 import { createAdmin } from "../src/employees/employees.js";
 import { TEST_SCRYPT, createClock, createTestDb } from "./helpers.js";
 
@@ -261,7 +261,7 @@ describe("employees", () => {
         { username: "olena", password: PASSWORD, role: "keeper" },
         cookie,
       );
-      // No deactivation endpoint yet (ticket 05), so set the state directly.
+      // Sets the state directly to control the deactivation time.
       db.update(employees)
         .set({ deactivatedAt: new Date("2026-02-01T12:00:00.000Z") })
         .where(eq(employees.id, created.body.id))
@@ -307,6 +307,238 @@ describe("employees", () => {
 
       expect(res.status).toBe(401);
       expect(res.body).toEqual({ error: "unauthenticated" });
+    });
+  });
+
+  const postAction = (path: string, cookie?: string) => {
+    const req = request(app).post(path).set("Content-Type", JSON_TYPE);
+    if (cookie) req.set("Cookie", cookie);
+    return req;
+  };
+
+  const createKeeper = async (admin: string, username = "olena") => {
+    const res = await postEmployee(
+      { username, password: PASSWORD, role: "keeper" },
+      admin,
+    );
+    expect(res.status).toBe(201);
+    return res.body.id as number;
+  };
+
+  const tryLogin = (username: string, password = PASSWORD) =>
+    request(app)
+      .post("/auth/login")
+      .set("Content-Type", JSON_TYPE)
+      .send(JSON.stringify({ username, password }));
+
+  it.each(["deactivate", "reactivate"])(
+    "returns 415 for a %s POST without Content-Type",
+    async (action) => {
+      const admin = await loginAdmin();
+      const keeperId = await createKeeper(admin);
+
+      const res = await request(app)
+        .post(`/employees/${keeperId}/${action}`)
+        .set("Cookie", admin);
+
+      expect(res.status).toBe(415);
+      expect(res.body).toEqual({ error: "unsupported_media_type" });
+    },
+  );
+
+  describe("POST /employees/:id/deactivate", () => {
+    it("signs the employee out everywhere and stops them from logging in", async () => {
+      const admin = await loginAdmin();
+      const keeperId = await createKeeper(admin);
+      const phone = await loginAs("olena");
+      const laptop = await loginAs("olena");
+
+      const res = await postAction(`/employees/${keeperId}/deactivate`, admin);
+
+      expect(res.status).toBe(204);
+      expect(
+        db
+          .select()
+          .from(sessions)
+          .where(eq(sessions.employeeId, keeperId))
+          .all(),
+      ).toEqual([]);
+      for (const cookie of [phone, laptop]) {
+        const me = await request(app).get("/auth/me").set("Cookie", cookie);
+        expect(me.status).toBe(401);
+      }
+      const login = await tryLogin("olena");
+      expect(login.status).toBe(401);
+      expect(login.body).toEqual({ error: "invalid_credentials" });
+    });
+
+    it("shows deactivatedAt in the list and keeps it when repeated", async () => {
+      const admin = await loginAdmin();
+      const keeperId = await createKeeper(admin);
+      clock.advance(60_000);
+      const first = await postAction(
+        `/employees/${keeperId}/deactivate`,
+        admin,
+      );
+      clock.advance(60_000);
+
+      const second = await postAction(
+        `/employees/${keeperId}/deactivate`,
+        admin,
+      );
+
+      expect(first.status).toBe(204);
+      expect(second.status).toBe(204);
+      const list = await request(app).get("/employees").set("Cookie", admin);
+      const keeper = list.body.find((e: { id: number }) => e.id === keeperId);
+      expect(keeper.deactivatedAt).toBe("2026-01-01T00:01:00.000Z");
+    });
+
+    it("refuses a keeper with 403", async () => {
+      const admin = await loginAdmin();
+      await createKeeper(admin);
+      const otherId = await createKeeper(admin, "petro");
+      const keeper = await loginAs("olena");
+
+      const res = await postAction(`/employees/${otherId}/deactivate`, keeper);
+
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: "forbidden" });
+      await loginAs("petro");
+    });
+
+    it("refuses a request without a session with 401", async () => {
+      const admin = await loginAdmin();
+      const keeperId = await createKeeper(admin);
+
+      const res = await postAction(`/employees/${keeperId}/deactivate`);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: "unauthenticated" });
+      await loginAs("olena");
+    });
+
+    it("refuses an admin who deactivates themselves with 409", async () => {
+      const admin = await loginAdmin();
+      const me = await request(app).get("/auth/me").set("Cookie", admin);
+
+      const res = await postAction(
+        `/employees/${me.body.id}/deactivate`,
+        admin,
+      );
+
+      expect(res.status).toBe(409);
+      expect(res.body).toEqual({ error: "cannot_deactivate_self" });
+      const after = await request(app).get("/auth/me").set("Cookie", admin);
+      expect(after.status).toBe(200);
+    });
+
+    it("returns 404 for an unknown id", async () => {
+      const admin = await loginAdmin();
+
+      const res = await postAction("/employees/999999/deactivate", admin);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: "not_found" });
+    });
+
+    it.each([
+      ["a non-numeric id", "abc"],
+      ["a zero id", "0"],
+      ["a negative id", "-1"],
+      ["a fractional id", "1.5"],
+      ["an unsafe id", "9007199254740992"],
+      ["an id in exponent notation", "1e3"],
+    ])("rejects %s with 400", async (_case, id) => {
+      const admin = await loginAdmin();
+
+      const res = await postAction(`/employees/${id}/deactivate`, admin);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        error: "validation_failed",
+        details: [{ field: "id", message: expect.any(String) }],
+      });
+    });
+  });
+
+  describe("POST /employees/:id/reactivate", () => {
+    it("lets the employee log in again without bringing old sessions back", async () => {
+      const admin = await loginAdmin();
+      const keeperId = await createKeeper(admin);
+      const old = await loginAs("olena");
+      await postAction(`/employees/${keeperId}/deactivate`, admin);
+
+      const res = await postAction(`/employees/${keeperId}/reactivate`, admin);
+
+      expect(res.status).toBe(204);
+      const login = await tryLogin("olena");
+      expect(login.status).toBe(200);
+      const me = await request(app).get("/auth/me").set("Cookie", old);
+      expect(me.status).toBe(401);
+      const list = await request(app).get("/employees").set("Cookie", admin);
+      const keeper = list.body.find((e: { id: number }) => e.id === keeperId);
+      expect(keeper.deactivatedAt).toBeNull();
+    });
+
+    it("returns 204 for an active employee", async () => {
+      const admin = await loginAdmin();
+      const keeperId = await createKeeper(admin);
+
+      const res = await postAction(`/employees/${keeperId}/reactivate`, admin);
+
+      expect(res.status).toBe(204);
+      await loginAs("olena");
+    });
+
+    it("returns 404 for an unknown id", async () => {
+      const admin = await loginAdmin();
+
+      const res = await postAction("/employees/999999/reactivate", admin);
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: "not_found" });
+    });
+
+    it.each([
+      ["a non-numeric id", "abc"],
+      ["an unsafe id", "9007199254740992"],
+    ])("rejects %s with 400", async (_case, id) => {
+      const admin = await loginAdmin();
+
+      const res = await postAction(`/employees/${id}/reactivate`, admin);
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({
+        error: "validation_failed",
+        details: [{ field: "id", message: expect.any(String) }],
+      });
+    });
+
+    it("refuses a keeper with 403", async () => {
+      const admin = await loginAdmin();
+      await createKeeper(admin);
+      const otherId = await createKeeper(admin, "petro");
+      await postAction(`/employees/${otherId}/deactivate`, admin);
+      const keeper = await loginAs("olena");
+
+      const res = await postAction(`/employees/${otherId}/reactivate`, keeper);
+
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: "forbidden" });
+      expect((await tryLogin("petro")).status).toBe(401);
+    });
+
+    it("refuses a request without a session with 401", async () => {
+      const admin = await loginAdmin();
+      const keeperId = await createKeeper(admin);
+      await postAction(`/employees/${keeperId}/deactivate`, admin);
+
+      const res = await postAction(`/employees/${keeperId}/reactivate`);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: "unauthenticated" });
+      expect((await tryLogin("olena")).status).toBe(401);
     });
   });
 });

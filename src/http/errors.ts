@@ -1,5 +1,10 @@
 import type { ErrorRequestHandler } from "express";
-import { UsernameTakenError } from "../employees/employees.js";
+import {
+  ActorNotAllowedError,
+  CannotDeactivateSelfError,
+  EmployeeNotFoundError,
+  UsernameTakenError,
+} from "../employees/employees.js";
 import { ValidationError } from "../validation.js";
 
 /** Client errors raised by the JSON body parser (`body-parser`), by type. */
@@ -22,6 +27,18 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   }
   if (err instanceof UsernameTakenError) {
     res.status(409).json({ error: "username_taken" });
+    return;
+  }
+  if (err instanceof ActorNotAllowedError) {
+    res.status(403).json({ error: "forbidden" });
+    return;
+  }
+  if (err instanceof EmployeeNotFoundError) {
+    res.status(404).json({ error: "not_found" });
+    return;
+  }
+  if (err instanceof CannotDeactivateSelfError) {
+    res.status(409).json({ error: "cannot_deactivate_self" });
     return;
   }
   const type = (err as { type?: unknown } | null)?.type;

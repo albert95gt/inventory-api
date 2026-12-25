@@ -67,6 +67,20 @@ describe("request pipeline", () => {
       expect(res.body).toEqual(UNSUPPORTED);
     });
 
+    it("returns 415 for a logout without Content-Type and keeps the session", async () => {
+      const target = app();
+      const cookie = await signIn(target);
+
+      const res = await request(target)
+        .post("/auth/logout")
+        .set("Cookie", cookie);
+
+      expect(res.status).toBe(415);
+      expect(res.body).toEqual(UNSUPPORTED);
+      const me = await request(target).get("/auth/me").set("Cookie", cookie);
+      expect(me.status).toBe(200);
+    });
+
     it("returns 415 on a protected route even with a valid session", async () => {
       const target = app();
       const cookie = await signIn(target);

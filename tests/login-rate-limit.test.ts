@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApp, type AppOptions } from "../src/app.js";
 import type { Db } from "../src/db/client.js";
-import { createAdmin } from "../src/employees/employees.js";
+import {
+  createAdmin,
+  createEmployee,
+  deactivateEmployee,
+} from "../src/employees/employees.js";
 import { TEST_SCRYPT, createClock, createTestDb } from "./helpers.js";
 
 const PASSWORD = "correct horse battery";
@@ -65,6 +69,28 @@ describe("login rate limiting", () => {
     expect(res.body).toEqual({ error: "too_many_attempts" });
     expect(res.headers["retry-after"]).toBe("900");
     expect(res.headers["set-cookie"]).toBeUndefined();
+  });
+
+  it("counts a deactivated employee's login with the correct password as a failure", async () => {
+    const admin = (await login(app(), "admin", PASSWORD)).body as {
+      id: number;
+    };
+    const keeper = await createEmployee(
+      db,
+      { username: "olena", password: PASSWORD, role: "keeper" },
+      { scrypt: TEST_SCRYPT },
+    );
+    deactivateEmployee(db, admin.id, keeper.id, clock.now());
+    const target = app();
+    for (let i = 0; i < 5; i++) {
+      const res = await login(target, "olena", PASSWORD);
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: "invalid_credentials" });
+    }
+
+    const res = await login(target, "olena", PASSWORD);
+
+    expect(res.status).toBe(429);
   });
 
   it("does not let concurrent failed logins pass the limit", async () => {

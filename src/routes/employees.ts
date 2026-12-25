@@ -1,12 +1,15 @@
 import { Router } from "express";
 import {
   createEmployee,
+  deactivateEmployee,
   listEmployees,
+  reactivateEmployee,
   type EmployeeRecord,
 } from "../employees/employees.js";
+import { currentEmployee } from "../http/require-auth.js";
 import { requireRole } from "../http/require-role.js";
 import type { AuthDeps } from "./auth.js";
-import { parseCreateEmployeeBody } from "../validation.js";
+import { parseCreateEmployeeBody, parseIdParam } from "../validation.js";
 
 export type EmployeesDeps = Pick<AuthDeps, "db" | "now" | "scrypt">;
 
@@ -32,6 +35,17 @@ export function employeesRouter({ db, now, scrypt }: EmployeesDeps): Router {
 
   router.get("/employees", requireRole("admin"), (_req, res) => {
     res.status(200).json(listEmployees(db).map(toEmployeeJson));
+  });
+
+  router.post("/employees/:id/deactivate", requireRole("admin"), (req, res) => {
+    const actor = currentEmployee(res);
+    deactivateEmployee(db, actor.id, parseIdParam(req.params.id), now());
+    res.status(204).end();
+  });
+
+  router.post("/employees/:id/reactivate", requireRole("admin"), (req, res) => {
+    reactivateEmployee(db, parseIdParam(req.params.id));
+    res.status(204).end();
   });
 
   return router;

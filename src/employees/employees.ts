@@ -1,8 +1,8 @@
 import Database from "better-sqlite3";
 import { hashPassword, type ScryptParams } from "../auth/password.js";
 import type { Db } from "../db/client.js";
-import { asc, eq } from "drizzle-orm";
-import { employees, type Role } from "../db/schema.js";
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { employees, sessions, type Role } from "../db/schema.js";
 import {
   ValidationError,
   checkPassword,
@@ -28,6 +28,31 @@ export class UsernameTakenError extends Error {
   constructor(username: string) {
     super(`Username "${username}" is already taken.`);
     this.name = "UsernameTakenError";
+  }
+}
+
+export class CannotDeactivateSelfError extends Error {
+  constructor() {
+    super("An admin cannot deactivate themselves.");
+    this.name = "CannotDeactivateSelfError";
+  }
+}
+
+export class EmployeeNotFoundError extends Error {
+  constructor(id: number) {
+    super(`Employee ${id} does not exist.`);
+    this.name = "EmployeeNotFoundError";
+  }
+}
+
+/**
+ * The acting employee is no longer an active admin. Raised by the re-check
+ * inside the deactivation transaction.
+ */
+export class ActorNotAllowedError extends Error {
+  constructor(id: number) {
+    super(`Employee ${id} is no longer an active admin.`);
+    this.name = "ActorNotAllowedError";
   }
 }
 
@@ -110,6 +135,59 @@ export function listEmployees(db: Db): EmployeeRecord[] {
     .from(employees)
     .orderBy(asc(employees.id))
     .all();
+}
+
+/**
+ * Deactivates an employee and deletes all of their sessions in one
+ * transaction. `actorId` is the admin who acts: the transaction checks again
+ * that they are still an active admin (see ADR-0002).
+ */
+export function deactivateEmployee(
+  db: Db,
+  actorId: number,
+  targetId: number,
+  now: Date,
+): void {
+  db.transaction((tx) => {
+    const actor = tx
+      .select({ id: employees.id })
+      .from(employees)
+      .where(
+        and(
+          eq(employees.id, actorId),
+          eq(employees.role, "admin"),
+          isNull(employees.deactivatedAt),
+        ),
+      )
+      .get();
+    if (!actor) throw new ActorNotAllowedError(actorId);
+    if (actorId === targetId) throw new CannotDeactivateSelfError();
+    const target = tx
+      .select({ id: employees.id })
+      .from(employees)
+      .where(eq(employees.id, targetId))
+      .get();
+    if (!target) throw new EmployeeNotFoundError(targetId);
+    tx.update(employees)
+      .set({ deactivatedAt: now })
+      .where(and(eq(employees.id, targetId), isNull(employees.deactivatedAt)))
+      .run();
+    tx.delete(sessions).where(eq(sessions.employeeId, targetId)).run();
+  });
+}
+
+/**
+ * Reactivates an employee. Their old sessions were deleted at deactivation,
+ * so they must log in again.
+ */
+export function reactivateEmployee(db: Db, targetId: number): void {
+  const updated = db
+    .update(employees)
+    .set({ deactivatedAt: null })
+    .where(eq(employees.id, targetId))
+    .returning({ id: employees.id })
+    .get();
+  if (!updated) throw new EmployeeNotFoundError(targetId);
 }
 
 /** Options of `createAdmin`: the same as `createEmployee`. */
