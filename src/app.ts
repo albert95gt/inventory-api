@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import { createLoginLimiter } from "./auth/login-limiter.js";
 import { DEFAULT_SCRYPT, type ScryptParams } from "./auth/password.js";
 import type { Db } from "./db/client.js";
 import { errorHandler } from "./http/errors.js";
@@ -14,6 +15,11 @@ export interface AppOptions {
   scrypt?: ScryptParams;
   /** `Secure` attribute of the session cookie. Defaults to true. */
   cookieSecure?: boolean;
+  /**
+   * Express `trust proxy`: when true, the client IP comes from
+   * `X-Forwarded-For`. Defaults to false (the socket address).
+   */
+  trustProxy?: boolean;
 }
 
 export function createApp(db: Db, options: AppOptions = {}): Express {
@@ -25,10 +31,11 @@ export function createApp(db: Db, options: AppOptions = {}): Express {
   };
 
   const app = express();
+  app.set("trust proxy", options.trustProxy ?? false);
   app.use(requireJsonContentType);
   app.use(express.json());
   app.use(healthRouter(db));
-  app.use(loginRouter(deps));
+  app.use(loginRouter({ ...deps, limiter: createLoginLimiter(deps.now) }));
   // Everything below needs a session, including routers added later.
   app.use(requireAuth(db, deps.now));
   app.use(sessionRouter(deps));

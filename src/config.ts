@@ -3,6 +3,8 @@ export interface Config {
   databasePath: string;
   /** `Secure` attribute of the session cookie. */
   cookieSecure: boolean;
+  /** Trust `X-Forwarded-For` for the client IP (Express `trust proxy`). */
+  trustProxy: boolean;
 }
 
 const DEFAULT_PORT = 3000;
@@ -13,6 +15,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: parsePort(env.PORT),
     databasePath: env.DATABASE_PATH || DEFAULT_DATABASE_PATH,
     cookieSecure: parseBoolean("COOKIE_SECURE", env.COOKIE_SECURE, true),
+    trustProxy: parseBoolean("TRUST_PROXY", env.TRUST_PROXY, false),
   };
 }
 

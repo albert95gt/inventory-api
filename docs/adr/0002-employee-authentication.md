@@ -95,6 +95,7 @@ A simple in-process limiter without a new dependency:
 Known limitations of this approach:
 
 - Counters are lost on restart.
+- To stop concurrent requests from all passing the check before any failure is recorded, a login that is not blocked reserves a place under both limits until it ends. Failures and reservations together may not exceed a limit. Only failed authentication adds to the failure counters; a successful login and a server error only end the reservation. Side effect: when logins still in progress fill a limit, even a correct password gets `429` with `Retry-After: 1`. Reservations are kept apart from the failure counters and have their own hard cap of 10,000 keys (a login from a new IP needs two). When it is full, new logins get `429` with `Retry-After: 1`; active reservations are never evicted, because evicting them would reopen concurrent guessing. So an attacker who holds thousands of logins open from many IPs at once can refuse logins for everyone while those requests last.
 - Counters are per process. Running several processes multiplies the effective limits.
 - Behind a reverse proxy with `TRUST_PROXY` off, all clients share the proxy's IP, so one attacker can trigger the per-IP limit for everyone. With `TRUST_PROXY` misconfigured, clients can spoof their IP through `X-Forwarded-For` and bypass the limits.
 - A distributed attack on one username from many IPs is only partly slowed down: each IP gets 5 tries per window.
