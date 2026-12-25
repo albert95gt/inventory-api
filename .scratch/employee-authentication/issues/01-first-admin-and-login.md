@@ -1,6 +1,6 @@
 # 01: First admin, login and authentication by default
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: None (can start immediately)
 
