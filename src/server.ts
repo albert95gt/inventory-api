@@ -10,7 +10,7 @@ if (!migrated) {
   console.log("No migrations found, skipping migration step.");
 }
 
-const app = createApp(db);
+const app = createApp(db, { cookieSecure: config.cookieSecure });
 app.listen(config.port, () => {
   console.log(`Server listening on port ${config.port}`);
 });

@@ -1,2 +1,29 @@
-// Drizzle table definitions go here. The skeleton has no tables yet.
-export {};
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+export const ROLES = ["admin", "keeper"] as const;
+export type Role = (typeof ROLES)[number];
+
+export const employees = sqliteTable("employees", {
+  id: integer("id").primaryKey(),
+  /** Stored lowercase, so the unique constraint ignores letter case. */
+  username: text("username").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  role: text("role", { enum: ROLES }).notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  /** NULL means the employee is active. */
+  deactivatedAt: integer("deactivated_at", { mode: "timestamp_ms" }),
+});
+
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    /** SHA-256 (hex) of the session token. The token itself is never stored. */
+    id: text("id").primaryKey(),
+    employeeId: integer("employee_id")
+      .notNull()
+      .references(() => employees.id),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("sessions_employee_id_idx").on(table.employeeId)],
+);

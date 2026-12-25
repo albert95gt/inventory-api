@@ -1,6 +1,8 @@
 export interface Config {
   port: number;
   databasePath: string;
+  /** `Secure` attribute of the session cookie. */
+  cookieSecure: boolean;
 }
 
 const DEFAULT_PORT = 3000;
@@ -10,6 +12,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     port: parsePort(env.PORT),
     databasePath: env.DATABASE_PATH || DEFAULT_DATABASE_PATH,
+    cookieSecure: parseBoolean("COOKIE_SECURE", env.COOKIE_SECURE, true),
   };
 }
 
@@ -24,4 +27,15 @@ function parsePort(value: string | undefined): number {
     );
   }
   return port;
+}
+
+function parseBoolean(
+  name: string,
+  value: string | undefined,
+  defaultValue: boolean,
+): boolean {
+  if (value === undefined || value === "") return defaultValue;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new Error(`Invalid ${name}: "${value}". Expected "true" or "false".`);
 }
