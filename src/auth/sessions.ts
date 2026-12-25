@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, lte } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { employees, sessions } from "../db/schema.js";
 import type { EmployeeSummary } from "../employees/employees.js";
@@ -56,4 +56,16 @@ export function findSessionEmployee(
       ),
     )
     .get();
+}
+
+/** Deletes one session by raw token. */
+export function deleteSession(db: Db, token: string): void {
+  db.delete(sessions)
+    .where(eq(sessions.id, hashToken(token)))
+    .run();
+}
+
+/** Deletes every expired session of every employee. */
+export function deleteExpiredSessions(db: Db, now: Date): void {
+  db.delete(sessions).where(lte(sessions.expiresAt, now)).run();
 }

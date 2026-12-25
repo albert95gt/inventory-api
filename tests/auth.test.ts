@@ -244,6 +244,80 @@ describe("auth", () => {
     });
   });
 
+  describe("POST /auth/logout", () => {
+    const logout = (target: ReturnType<typeof app>, cookie?: string) => {
+      const req = request(target)
+        .post("/auth/logout")
+        .set("Content-Type", JSON_TYPE);
+      return cookie ? req.set("Cookie", cookie) : req;
+    };
+
+    it("returns 204, deletes the session and clears the cookie", async () => {
+      const target = app();
+      const { cookie } = await loginAsAdmin(target);
+
+      const res = await logout(target, cookie);
+
+      expect(res.status).toBe(204);
+      expect(res.text).toBe("");
+      const attributes = sessionCookie(res)
+        .split(";")
+        .map((part) => part.trim());
+      expect(attributes[0]).toBe("session=");
+      expect(attributes).toEqual(
+        expect.arrayContaining([
+          "Path=/",
+          "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+          "HttpOnly",
+          "SameSite=Strict",
+        ]),
+      );
+      expect(db.select().from(sessions).all()).toEqual([]);
+    });
+
+    it("sets Secure on the cleared cookie when cookieSecure is on", async () => {
+      const target = app({ cookieSecure: true });
+      const { cookie } = await loginAsAdmin(target);
+
+      const res = await logout(target, cookie);
+
+      expect(sessionCookie(res)).toMatch(/; Secure(;|$)/);
+    });
+
+    it("makes the old token return 401", async () => {
+      const target = app();
+      const { cookie } = await loginAsAdmin(target);
+      await logout(target, cookie);
+
+      const res = await request(target).get("/auth/me").set("Cookie", cookie);
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: "unauthenticated" });
+    });
+
+    it("returns 401 without a session", async () => {
+      const res = await logout(app());
+
+      expect(res.status).toBe(401);
+      expect(res.body).toEqual({ error: "unauthenticated" });
+    });
+
+    it("deletes only the current session of an employee with several", async () => {
+      const target = app();
+      const { cookie: first } = await loginAsAdmin(target);
+      const second = `session=${tokenOf(
+        await login({ username: "admin", password: PASSWORD }, target),
+      )}`;
+
+      await logout(target, first);
+      const res = await request(target).get("/auth/me").set("Cookie", second);
+
+      expect(res.status).toBe(200);
+      expect(res.body.username).toBe("admin");
+      expect(db.select().from(sessions).all()).toHaveLength(1);
+    });
+  });
+
   describe("session lifetime", () => {
     it("works for up to 7 days, is not extended by use, and expires after", async () => {
       const target = app();
@@ -259,6 +333,39 @@ describe("auth", () => {
 
       expect(expired.status).toBe(401);
       expect(expired.body).toEqual({ error: "unauthenticated" });
+    });
+
+    it("a successful login deletes all expired sessions", async () => {
+      await seedAdmin();
+      await seedAdmin("second");
+      const signIn = async (username: string) =>
+        tokenOf(await login({ username, password: PASSWORD }));
+      const hash = (token: string) =>
+        createHash("sha256").update(token).digest("hex");
+
+      await signIn("admin"); // expires at day 7
+      await signIn("second"); // expires at day 7, another employee
+      clock.advance(SEVEN_DAYS / 2);
+      const live = await signIn("admin"); // expires at day 10.5
+      clock.advance(SEVEN_DAYS / 2);
+      const fresh = await signIn("admin"); // at day 7: the first two expire now
+
+      const ids = db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .all()
+        .map((row) => row.id);
+      expect(ids.sort()).toEqual([hash(live), hash(fresh)].sort());
+    });
+
+    it("a failed login does not delete expired sessions", async () => {
+      await seedAdmin();
+      await login({ username: "admin", password: PASSWORD });
+      clock.advance(SEVEN_DAYS);
+
+      await login({ username: "admin", password: "wrong password 123" });
+
+      expect(db.select().from(sessions).all()).toHaveLength(1);
     });
   });
 

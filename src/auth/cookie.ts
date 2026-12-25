@@ -3,18 +3,29 @@ import { SESSION_TTL_MS } from "./sessions.js";
 
 export const SESSION_COOKIE = "session";
 
+function cookieOptions(secure: boolean) {
+  return {
+    httpOnly: true,
+    sameSite: "strict",
+    path: "/",
+    secure,
+  } as const;
+}
+
 export function setSessionCookie(
   res: Response,
   token: string,
   secure: boolean,
 ): void {
   res.cookie(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "strict",
-    path: "/",
+    ...cookieOptions(secure),
     maxAge: SESSION_TTL_MS,
-    secure,
   });
+}
+
+/** Clears the session cookie: same attributes, empty value, expiry in 1970. */
+export function clearSessionCookie(res: Response, secure: boolean): void {
+  res.clearCookie(SESSION_COOKIE, cookieOptions(secure));
 }
 
 /** Reads the session token from the `Cookie` header, if present. */

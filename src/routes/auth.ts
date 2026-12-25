@@ -1,12 +1,20 @@
 import { Router } from "express";
 import { eq } from "drizzle-orm";
-import { setSessionCookie } from "../auth/cookie.js";
+import {
+  clearSessionCookie,
+  readSessionCookie,
+  setSessionCookie,
+} from "../auth/cookie.js";
 import {
   verifyDummyPassword,
   verifyPassword,
   type ScryptParams,
 } from "../auth/password.js";
-import { createSession } from "../auth/sessions.js";
+import {
+  createSession,
+  deleteExpiredSessions,
+  deleteSession,
+} from "../auth/sessions.js";
 import type { Db } from "../db/client.js";
 import { employees } from "../db/schema.js";
 import { currentEmployee } from "../http/require-auth.js";
@@ -46,7 +54,9 @@ export function loginRouter({
       return;
     }
 
-    const token = createSession(db, employee.id, now());
+    const loginTime = now();
+    deleteExpiredSessions(db, loginTime);
+    const token = createSession(db, employee.id, loginTime);
     setSessionCookie(res, token, cookieSecure);
     res.status(200).json({
       id: employee.id,
@@ -59,8 +69,19 @@ export function loginRouter({
 }
 
 /** Auth routes that need a session: mounted after `requireAuth`. */
-export function sessionRouter(): Router {
+export function sessionRouter({
+  db,
+  cookieSecure,
+}: Pick<AuthDeps, "db" | "cookieSecure">): Router {
   const router = Router();
+
+  router.post("/auth/logout", (req, res) => {
+    // requireAuth has already checked that the cookie holds a valid session.
+    const token = readSessionCookie(req);
+    if (token) deleteSession(db, token);
+    clearSessionCookie(res, cookieSecure);
+    res.status(204).end();
+  });
 
   router.get("/auth/me", (_req, res) => {
     const { id, username, role } = currentEmployee(res);

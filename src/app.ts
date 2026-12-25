@@ -31,7 +31,7 @@ export function createApp(db: Db, options: AppOptions = {}): Express {
   app.use(loginRouter(deps));
   // Everything below needs a session, including routers added later.
   app.use(requireAuth(db, deps.now));
-  app.use(sessionRouter());
+  app.use(sessionRouter(deps));
   // Mount new routers above this line: the error handler must stay last,
   // or errors from those routers bypass it.
   app.use(errorHandler);
