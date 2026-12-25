@@ -1,6 +1,6 @@
 # 02: Logout and session lifecycle
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 01 (First admin, login and authentication by default)
 
