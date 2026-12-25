@@ -4,6 +4,10 @@
 
 Issues and specs are local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
 
+### Completed features
+
+A feature is completed when its `spec.md` has `Status: done`. Read a completed feature's spec only when the user asks for it or the current task needs it. Its lasting decisions are in `docs/adr/` and `GLOSSARY.md`.
+
 ### Triage labels
 
 Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.

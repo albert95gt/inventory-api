@@ -1,6 +1,6 @@
 # Spec: Employee authentication and access control
 
-Status: ready-for-agent
+Status: done
 
 Decisions: [ADR-0002](../../docs/adr/0002-employee-authentication.md). Vocabulary: [GLOSSARY.md](../../GLOSSARY.md).
 
