@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler } from "express";
+import { UsernameTakenError } from "../employees/employees.js";
 import { ValidationError } from "../validation.js";
 
 /** Client errors raised by the JSON body parser (`body-parser`), by type. */
@@ -17,6 +18,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   }
   if (err instanceof ValidationError) {
     res.status(400).json({ error: "validation_failed", details: err.details });
+    return;
+  }
+  if (err instanceof UsernameTakenError) {
+    res.status(409).json({ error: "username_taken" });
     return;
   }
   const type = (err as { type?: unknown } | null)?.type;

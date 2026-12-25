@@ -6,6 +6,7 @@ import { errorHandler } from "./http/errors.js";
 import { requireAuth } from "./http/require-auth.js";
 import { requireJsonContentType } from "./http/require-json.js";
 import { loginRouter, sessionRouter } from "./routes/auth.js";
+import { employeesRouter } from "./routes/employees.js";
 import { healthRouter } from "./routes/health.js";
 
 export interface AppOptions {
@@ -39,6 +40,7 @@ export function createApp(db: Db, options: AppOptions = {}): Express {
   // Everything below needs a session, including routers added later.
   app.use(requireAuth(db, deps.now));
   app.use(sessionRouter(deps));
+  app.use(employeesRouter(deps));
   // Mount new routers above this line: the error handler must stay last,
   // or errors from those routers bypass it.
   app.use(errorHandler);

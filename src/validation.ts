@@ -1,3 +1,5 @@
+import { ROLES, type Role } from "./db/schema.js";
+
 export interface FieldError {
   field: string;
   message: string;
@@ -100,4 +102,58 @@ export function parseLoginBody(body: unknown): LoginInput {
     throw new ValidationError(errors);
   }
   return { username, password };
+}
+
+export interface NewEmployeeInput {
+  username: string;
+  password: string;
+  role: Role;
+}
+
+const CREATE_EMPLOYEE_FIELDS = ["username", "password", "role"] as const;
+
+function isRole(value: unknown): value is Role {
+  return (ROLES as readonly unknown[]).includes(value);
+}
+
+/**
+ * Validates a create-employee body and reports every invalid field at once.
+ * The username is checked after lowercasing, but returned as sent:
+ * `createEmployee` lowercases it.
+ */
+export function parseCreateEmployeeBody(body: unknown): NewEmployeeInput {
+  if (!isPlainObject(body)) {
+    throw new ValidationError([
+      { field: "body", message: "must be a JSON object" },
+    ]);
+  }
+  const errors = checkUnknownFields(body, CREATE_EMPLOYEE_FIELDS);
+  const { username, password, role } = body;
+  if (typeof username !== "string") {
+    errors.push({ field: "username", message: "must be a string" });
+  } else {
+    const error = checkUsername(username.toLowerCase());
+    if (error) errors.push(error);
+  }
+  if (typeof password !== "string") {
+    errors.push({ field: "password", message: "must be a string" });
+  } else {
+    const error = checkPassword(password);
+    if (error) errors.push(error);
+  }
+  if (!isRole(role)) {
+    errors.push({
+      field: "role",
+      message: `must be one of: ${ROLES.join(", ")}`,
+    });
+  }
+  if (
+    errors.length > 0 ||
+    typeof username !== "string" ||
+    typeof password !== "string" ||
+    !isRole(role)
+  ) {
+    throw new ValidationError(errors);
+  }
+  return { username, password, role };
 }
