@@ -214,7 +214,7 @@ export interface NewProductInput {
   unit?: Unit | undefined;
 }
 
-const CREATE_PRODUCT_FIELDS = ["name", "sku", "reorderPoint", "unit"] as const;
+const PRODUCT_FIELDS = ["name", "sku", "reorderPoint", "unit"] as const;
 
 function isUnit(value: unknown): value is Unit {
   return (UNITS as readonly unknown[]).includes(value);
@@ -231,7 +231,7 @@ export function parseCreateProductBody(body: unknown): NewProductInput {
       { field: "body", message: "must be a JSON object" },
     ]);
   }
-  const errors = checkUnknownFields(body, CREATE_PRODUCT_FIELDS);
+  const errors = checkUnknownFields(body, PRODUCT_FIELDS);
   const { name, sku, reorderPoint, unit } = body;
   if (typeof name !== "string") {
     errors.push({ field: "name", message: "must be a string" });
@@ -265,6 +265,64 @@ export function parseCreateProductBody(body: unknown): NewProductInput {
     typeof reorderPoint !== "number" ||
     !unitOk
   ) {
+    throw new ValidationError(errors);
+  }
+  return { name, sku, reorderPoint, unit };
+}
+
+/** What may change in a product. An absent field stays as it is. */
+export type ProductPatch = {
+  [Field in keyof NewProductInput]?: NewProductInput[Field] | undefined;
+};
+
+/**
+ * Validates a patch-product body by the same rules as a create-product body,
+ * and reports every invalid field at once. At least one field must be present.
+ * The values are returned as sent: `updateProduct` trims the name and upper-cases the SKU.
+ */
+export function parseProductPatchBody(body: unknown): ProductPatch {
+  if (!isPlainObject(body)) {
+    throw new ValidationError([
+      { field: "body", message: "must be a JSON object" },
+    ]);
+  }
+  if (Object.keys(body).length === 0) {
+    throw new ValidationError([
+      { field: "body", message: "must have at least one field" },
+    ]);
+  }
+  const errors = checkUnknownFields(body, PRODUCT_FIELDS);
+  const { name, sku, reorderPoint, unit } = body;
+  const nameOk = name === undefined || typeof name === "string";
+  if (!nameOk) {
+    errors.push({ field: "name", message: "must be a string" });
+  } else if (name !== undefined) {
+    const error = checkProductName(name.trim());
+    if (error) errors.push(error);
+  }
+  const skuOk = sku === undefined || typeof sku === "string";
+  if (!skuOk) {
+    errors.push({ field: "sku", message: "must be a string" });
+  } else if (sku !== undefined) {
+    const error = checkSku(sku);
+    if (error) errors.push(error);
+  }
+  const reorderPointOk =
+    reorderPoint === undefined || typeof reorderPoint === "number";
+  if (!reorderPointOk) {
+    errors.push({ field: "reorderPoint", message: "must be a number" });
+  } else if (reorderPoint !== undefined) {
+    const error = checkReorderPoint(reorderPoint);
+    if (error) errors.push(error);
+  }
+  const unitOk = unit === undefined || isUnit(unit);
+  if (!unitOk) {
+    errors.push({
+      field: "unit",
+      message: `must be one of: ${UNITS.join(", ")}`,
+    });
+  }
+  if (errors.length > 0 || !nameOk || !skuOk || !reorderPointOk || !unitOk) {
     throw new ValidationError(errors);
   }
   return { name, sku, reorderPoint, unit };

@@ -8,13 +8,16 @@ import {
 } from "../stock/movements.js";
 import {
   createProduct,
+  deleteProduct,
   getProduct,
   listProducts,
+  updateProduct,
   type Product,
 } from "../stock/products.js";
 import {
   parseCreateProductBody,
   parseIdParam,
+  parseProductPatchBody,
   parseReceiptBody,
 } from "../validation.js";
 import type { AuthDeps } from "./auth.js";
@@ -67,6 +70,18 @@ export function productsRouter({ db, now }: ProductsDeps): Router {
   router.get("/products/:id", (req, res) => {
     const product = getProduct(db, parseIdParam(req.params.id));
     res.status(200).json(toProductJson(product));
+  });
+
+  router.patch("/products/:id", requireRole("admin"), (req, res) => {
+    const id = parseIdParam(req.params.id);
+    const patch = parseProductPatchBody(req.body);
+    const product = updateProduct(db, id, patch, currentActor(res), now());
+    res.status(200).json(toProductJson(product));
+  });
+
+  router.delete("/products/:id", requireRole("admin"), (req, res) => {
+    deleteProduct(db, parseIdParam(req.params.id), currentActor(res), now());
+    res.status(204).end();
   });
 
   router.post("/products/:id/receipts", (req, res) => {

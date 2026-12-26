@@ -6,7 +6,11 @@ import {
   UsernameTakenError,
 } from "../employees/employees.js";
 import { ActorSessionEndedError } from "../stock/actor.js";
-import { ProductNotFoundError, SkuTakenError } from "../stock/products.js";
+import {
+  ProductHasMovementsError,
+  ProductNotFoundError,
+  SkuTakenError,
+} from "../stock/products.js";
 import { ValidationError } from "../validation.js";
 
 /** Client errors raised by the JSON body parser (`body-parser`), by type. */
@@ -33,6 +37,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   }
   if (err instanceof SkuTakenError) {
     res.status(409).json({ error: "sku_taken" });
+    return;
+  }
+  if (err instanceof ProductHasMovementsError) {
+    res.status(409).json({ error: "product_has_movements" });
     return;
   }
   if (err instanceof ActorSessionEndedError) {
