@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
-import { products, type Unit } from "../db/schema.js";
+import { products, stockMovements, type Unit } from "../db/schema.js";
 import {
   ValidationError,
   checkProductName,
@@ -10,7 +10,7 @@ import {
   type FieldError,
   type NewProductInput,
 } from "../validation.js";
-import { writeAsActor, type ActorContext } from "./actor.js";
+import { writeAsActor, type ActorContext, type Tx } from "./actor.js";
 
 export interface Product {
   id: number;
@@ -39,11 +39,33 @@ export class ProductNotFoundError extends Error {
 }
 
 /** Adds the derived fields to a stored product. */
-function toProduct(row: typeof products.$inferSelect): Product {
-  // Stock movements cannot be recorded yet, so every product has none and
-  // the sum of its movements is 0.
-  const stockLevel = 0;
+function toProduct({
+  stockLevel,
+  ...row
+}: typeof products.$inferSelect & { stockLevel: number }): Product {
   return { ...row, stockLevel, needsReorder: stockLevel < row.reorderPoint };
+}
+
+/**
+ * Selects products with their stock level: receipts and increasing
+ * corrections add, write-offs and decreasing corrections subtract.
+ */
+function selectProducts(db: Db | Tx) {
+  return db
+    .select({
+      ...getTableColumns(products),
+      stockLevel: sql<number>`coalesce(sum(
+        case
+          when ${stockMovements.kind} = 'receipt'
+            or ${stockMovements.direction} = 'increase'
+          then ${stockMovements.quantity}
+          else -${stockMovements.quantity}
+        end
+      ), 0)`,
+    })
+    .from(products)
+    .leftJoin(stockMovements, eq(stockMovements.productId, products.id))
+    .groupBy(products.id);
 }
 
 /**
@@ -83,7 +105,8 @@ export function createProduct(
         })
         .returning()
         .get();
-      return toProduct(row);
+      // A new product has no movements yet.
+      return toProduct({ ...row, stockLevel: 0 });
     } catch (error) {
       if (isSkuUniqueViolation(error)) throw new SkuTakenError(storedSku);
       throw error;
@@ -107,17 +130,12 @@ function isSkuUniqueViolation(error: unknown): boolean {
 
 /** Lists all products by SKU, ascending. */
 export function listProducts(db: Db): Product[] {
-  return db
-    .select()
-    .from(products)
-    .orderBy(asc(products.sku))
-    .all()
-    .map(toProduct);
+  return selectProducts(db).orderBy(asc(products.sku)).all().map(toProduct);
 }
 
 /** Returns one product. Throws ProductNotFoundError for an unknown id. */
-export function getProduct(db: Db, id: number): Product {
-  const row = db.select().from(products).where(eq(products.id, id)).get();
+export function getProduct(db: Db | Tx, id: number): Product {
+  const row = selectProducts(db).where(eq(products.id, id)).get();
   if (!row) throw new ProductNotFoundError(id);
   return toProduct(row);
 }

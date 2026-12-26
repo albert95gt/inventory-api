@@ -23,13 +23,15 @@ export class ActorSessionEndedError extends Error {
   }
 }
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
  * Runs `write` in an IMMEDIATE transaction, after checking inside it that the
  * actor still has access. Every stock write goes through here (ADR-0003):
  * the write lock is taken before the check, so another process cannot
  * deactivate the actor between the check and the write.
+ *
+ * `write` gets the acting employee as read inside the transaction.
  *
  * Throws ActorSessionEndedError when the session or the employee is no longer
  * valid, and ActorNotAllowedError when the employee has none of `roles`.
@@ -39,12 +41,16 @@ export function writeAsActor<T>(
   actor: ActorContext,
   roles: readonly Role[],
   now: Date,
-  write: (tx: Tx) => T,
+  write: (tx: Tx, employee: { id: number; username: string }) => T,
 ): T {
   return db.transaction(
     (tx) => {
       const employee = tx
-        .select({ role: employees.role })
+        .select({
+          id: employees.id,
+          username: employees.username,
+          role: employees.role,
+        })
         .from(sessions)
         .innerJoin(employees, eq(employees.id, sessions.employeeId))
         .where(
@@ -60,7 +66,7 @@ export function writeAsActor<T>(
       if (!roles.includes(employee.role)) {
         throw new ActorNotAllowedError(actor.employeeId);
       }
-      return write(tx);
+      return write(tx, { id: employee.id, username: employee.username });
     },
     { behavior: "immediate" },
   );

@@ -1,13 +1,18 @@
 import { Router } from "express";
 import { currentActor } from "../http/require-auth.js";
 import { requireRole } from "../http/require-role.js";
+import { recordReceipt, type Movement } from "../stock/movements.js";
 import {
   createProduct,
   getProduct,
   listProducts,
   type Product,
 } from "../stock/products.js";
-import { parseCreateProductBody, parseIdParam } from "../validation.js";
+import {
+  parseCreateProductBody,
+  parseIdParam,
+  parseReceiptBody,
+} from "../validation.js";
 import type { AuthDeps } from "./auth.js";
 
 export type ProductsDeps = Pick<AuthDeps, "db" | "now">;
@@ -25,7 +30,23 @@ function toProductJson(product: Product) {
   };
 }
 
-/** Products: mounted after `requireAuth`. */
+function toMovementJson(movement: Movement) {
+  return {
+    id: movement.id,
+    productId: movement.productId,
+    kind: movement.kind,
+    direction: movement.direction,
+    quantity: movement.quantity,
+    note: movement.note,
+    reason: movement.reason,
+    correctsMovementId: movement.correctsMovementId,
+    recordedAt: movement.recordedAt.toISOString(),
+    recordedBy: movement.recordedBy,
+    stockLevelAfter: movement.stockLevelAfter,
+  };
+}
+
+/** Products and their stock movements: mounted after `requireAuth`. */
 export function productsRouter({ db, now }: ProductsDeps): Router {
   const router = Router();
 
@@ -42,6 +63,19 @@ export function productsRouter({ db, now }: ProductsDeps): Router {
   router.get("/products/:id", (req, res) => {
     const product = getProduct(db, parseIdParam(req.params.id));
     res.status(200).json(toProductJson(product));
+  });
+
+  router.post("/products/:id/receipts", (req, res) => {
+    const productId = parseIdParam(req.params.id);
+    const input = parseReceiptBody(req.body);
+    const movement = recordReceipt(
+      db,
+      productId,
+      input,
+      currentActor(res),
+      now(),
+    );
+    res.status(201).json(toMovementJson(movement));
   });
 
   return router;

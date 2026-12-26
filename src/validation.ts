@@ -270,6 +270,69 @@ export function parseCreateProductBody(body: unknown): NewProductInput {
   return { name, sku, reorderPoint, unit };
 }
 
+export const QUANTITY_MAX = 1_000_000;
+export const NOTE_MAX = 500;
+
+export function checkQuantity(quantity: number): FieldError | undefined {
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > QUANTITY_MAX) {
+    return {
+      field: "quantity",
+      message: `must be an integer from 1 to ${QUANTITY_MAX}`,
+    };
+  }
+  return undefined;
+}
+
+/** Checks a note that is already trimmed. */
+export function checkNote(note: string): FieldError | undefined {
+  const length = charLength(note);
+  if (length < 1 || length > NOTE_MAX) {
+    return {
+      field: "note",
+      message: `must be 1-${NOTE_MAX} characters after trimming`,
+    };
+  }
+  return undefined;
+}
+
+export interface ReceiptInput {
+  quantity: number;
+  note?: string | undefined;
+}
+
+const RECEIPT_FIELDS = ["quantity", "note"] as const;
+
+/**
+ * Validates a receipt body and reports every invalid field at once. The note
+ * is returned as sent: `recordReceipt` trims it.
+ */
+export function parseReceiptBody(body: unknown): ReceiptInput {
+  if (!isPlainObject(body)) {
+    throw new ValidationError([
+      { field: "body", message: "must be a JSON object" },
+    ]);
+  }
+  const errors = checkUnknownFields(body, RECEIPT_FIELDS);
+  const { quantity, note } = body;
+  if (typeof quantity !== "number") {
+    errors.push({ field: "quantity", message: "must be a number" });
+  } else {
+    const error = checkQuantity(quantity);
+    if (error) errors.push(error);
+  }
+  const noteOk = note === undefined || typeof note === "string";
+  if (!noteOk) {
+    errors.push({ field: "note", message: "must be a string" });
+  } else if (note !== undefined) {
+    const error = checkNote(note.trim());
+    if (error) errors.push(error);
+  }
+  if (errors.length > 0 || typeof quantity !== "number" || !noteOk) {
+    throw new ValidationError(errors);
+  }
+  return { quantity, note };
+}
+
 /**
  * Parses an `:id` path parameter. Only plain decimal digits are accepted, and
  * the value must be a positive safe integer.
