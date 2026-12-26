@@ -1,7 +1,11 @@
 import { Router } from "express";
 import { currentActor } from "../http/require-auth.js";
 import { requireRole } from "../http/require-role.js";
-import { recordReceipt, type Movement } from "../stock/movements.js";
+import {
+  listMovements,
+  recordReceipt,
+  type Movement,
+} from "../stock/movements.js";
 import {
   createProduct,
   getProduct,
@@ -76,6 +80,11 @@ export function productsRouter({ db, now }: ProductsDeps): Router {
       now(),
     );
     res.status(201).json(toMovementJson(movement));
+  });
+
+  router.get("/products/:id/movements", (req, res) => {
+    const movements = listMovements(db, parseIdParam(req.params.id));
+    res.status(200).json(movements.map(toMovementJson));
   });
 
   return router;

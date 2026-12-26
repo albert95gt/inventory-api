@@ -47,21 +47,22 @@ function toProduct({
 }
 
 /**
- * Selects products with their stock level: receipts and increasing
+ * What a movement does to the stock level: receipts and increasing
  * corrections add, write-offs and decreasing corrections subtract.
  */
+export const signedQuantity = sql<number>`case
+  when ${stockMovements.kind} = 'receipt'
+    or ${stockMovements.direction} = 'increase'
+  then ${stockMovements.quantity}
+  else -${stockMovements.quantity}
+end`;
+
+/** Selects products with their stock level. */
 function selectProducts(db: Db | Tx) {
   return db
     .select({
       ...getTableColumns(products),
-      stockLevel: sql<number>`coalesce(sum(
-        case
-          when ${stockMovements.kind} = 'receipt'
-            or ${stockMovements.direction} = 'increase'
-          then ${stockMovements.quantity}
-          else -${stockMovements.quantity}
-        end
-      ), 0)`,
+      stockLevel: sql<number>`coalesce(sum(${signedQuantity}), 0)`,
     })
     .from(products)
     .leftJoin(stockMovements, eq(stockMovements.productId, products.id))

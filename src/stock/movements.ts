@@ -1,6 +1,8 @@
+import { asc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import {
   ROLES,
+  employees,
   stockMovements,
   type Direction,
   type MovementKind,
@@ -13,7 +15,7 @@ import {
   type ReceiptInput,
 } from "../validation.js";
 import { writeAsActor, type ActorContext } from "./actor.js";
-import { getProduct } from "./products.js";
+import { getProduct, signedQuantity } from "./products.js";
 
 export interface Movement {
   id: number;
@@ -71,4 +73,25 @@ export function recordReceipt(
       stockLevelAfter: stockLevel + quantity,
     };
   });
+}
+
+/**
+ * Lists all movements of one product in the order they were recorded: by id
+ * only, because `recordedAt` can go back with the server clock (ADR-0003).
+ * Throws ProductNotFoundError for an unknown product.
+ */
+export function listMovements(db: Db, productId: number): Movement[] {
+  getProduct(db, productId);
+  return db
+    .select({
+      ...getTableColumns(stockMovements),
+      recordedBy: { id: employees.id, username: employees.username },
+      stockLevelAfter: sql<number>`sum(${signedQuantity}) over (order by ${stockMovements.id})`,
+    })
+    .from(stockMovements)
+    .innerJoin(employees, eq(employees.id, stockMovements.recordedBy))
+    .where(eq(stockMovements.productId, productId))
+    .orderBy(asc(stockMovements.id))
+    .all()
+    .map((row) => ({ ...row, reason: null }));
 }
