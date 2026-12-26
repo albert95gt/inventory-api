@@ -6,7 +6,7 @@ Issues and specs are local markdown files under `.scratch/<feature>/`. See `docs
 
 ### Completed features
 
-A feature is completed when its `spec.md` has `Status: done`. Read a completed feature's spec only when the user asks for it or the current task needs it. Its lasting decisions are in `docs/adr/` and `GLOSSARY.md`.
+A feature is completed when its `spec.md` has `Status: done`. Read a completed feature's spec only when the user directly asks for it. Its lasting decisions are in `docs/adr/` and `GLOSSARY.md`.
 
 ### Triage labels
 
