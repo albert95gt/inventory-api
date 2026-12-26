@@ -6,6 +6,7 @@ import {
   UsernameTakenError,
 } from "../employees/employees.js";
 import { ActorSessionEndedError } from "../stock/actor.js";
+import { InsufficientStockError } from "../stock/movements.js";
 import {
   ProductHasMovementsError,
   ProductNotFoundError,
@@ -41,6 +42,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   }
   if (err instanceof ProductHasMovementsError) {
     res.status(409).json({ error: "product_has_movements" });
+    return;
+  }
+  if (err instanceof InsufficientStockError) {
+    res.status(409).json({ error: "insufficient_stock" });
     return;
   }
   if (err instanceof ActorSessionEndedError) {

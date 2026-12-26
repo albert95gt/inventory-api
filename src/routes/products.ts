@@ -4,6 +4,7 @@ import { requireRole } from "../http/require-role.js";
 import {
   listMovements,
   recordReceipt,
+  recordWriteOff,
   type Movement,
 } from "../stock/movements.js";
 import {
@@ -18,7 +19,7 @@ import {
   parseCreateProductBody,
   parseIdParam,
   parseProductPatchBody,
-  parseReceiptBody,
+  parseReceiptOrWriteOffBody,
 } from "../validation.js";
 import type { AuthDeps } from "./auth.js";
 
@@ -86,8 +87,21 @@ export function productsRouter({ db, now }: ProductsDeps): Router {
 
   router.post("/products/:id/receipts", (req, res) => {
     const productId = parseIdParam(req.params.id);
-    const input = parseReceiptBody(req.body);
+    const input = parseReceiptOrWriteOffBody(req.body);
     const movement = recordReceipt(
+      db,
+      productId,
+      input,
+      currentActor(res),
+      now(),
+    );
+    res.status(201).json(toMovementJson(movement));
+  });
+
+  router.post("/products/:id/write-offs", (req, res) => {
+    const productId = parseIdParam(req.params.id);
+    const input = parseReceiptOrWriteOffBody(req.body);
+    const movement = recordWriteOff(
       db,
       productId,
       input,

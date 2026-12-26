@@ -353,24 +353,28 @@ export function checkNote(note: string): FieldError | undefined {
   return undefined;
 }
 
-export interface ReceiptInput {
+/** A receipt and a write-off take the same input. */
+export interface ReceiptOrWriteOffInput {
   quantity: number;
   note?: string | undefined;
 }
 
-const RECEIPT_FIELDS = ["quantity", "note"] as const;
+const RECEIPT_OR_WRITE_OFF_FIELDS = ["quantity", "note"] as const;
 
 /**
- * Validates a receipt body and reports every invalid field at once. The note
- * is returned as sent: `recordReceipt` trims it.
+ * Validates a receipt or write-off body and reports every invalid field at
+ * once. The note is returned as sent: `recordReceipt` and `recordWriteOff`
+ * trim it.
  */
-export function parseReceiptBody(body: unknown): ReceiptInput {
+export function parseReceiptOrWriteOffBody(
+  body: unknown,
+): ReceiptOrWriteOffInput {
   if (!isPlainObject(body)) {
     throw new ValidationError([
       { field: "body", message: "must be a JSON object" },
     ]);
   }
-  const errors = checkUnknownFields(body, RECEIPT_FIELDS);
+  const errors = checkUnknownFields(body, RECEIPT_OR_WRITE_OFF_FIELDS);
   const { quantity, note } = body;
   if (typeof quantity !== "number") {
     errors.push({ field: "quantity", message: "must be a number" });

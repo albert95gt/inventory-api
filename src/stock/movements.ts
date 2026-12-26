@@ -12,7 +12,7 @@ import {
   checkNote,
   checkQuantity,
   type FieldError,
-  type ReceiptInput,
+  type ReceiptOrWriteOffInput,
 } from "../validation.js";
 import { writeAsActor, type ActorContext } from "./actor.js";
 import { getProduct, signedQuantity } from "./products.js";
@@ -35,6 +35,13 @@ export interface Movement {
   stockLevelAfter: number;
 }
 
+export class InsufficientStockError extends Error {
+  constructor(productId: number) {
+    super(`Product ${productId} does not have enough stock.`);
+    this.name = "InsufficientStockError";
+  }
+}
+
 /**
  * Records a receipt. Trims the note and throws ProductNotFoundError for an
  * unknown product. Any role may record it.
@@ -42,7 +49,33 @@ export interface Movement {
 export function recordReceipt(
   db: Db,
   productId: number,
-  { quantity, note }: ReceiptInput,
+  input: ReceiptOrWriteOffInput,
+  actor: ActorContext,
+  now: Date,
+): Movement {
+  return recordReceiptOrWriteOff(db, "receipt", productId, input, actor, now);
+}
+
+/**
+ * Records a write-off. Trims the note and throws ProductNotFoundError for an
+ * unknown product, and InsufficientStockError when it would take more than the
+ * stock level. Any role may record it.
+ */
+export function recordWriteOff(
+  db: Db,
+  productId: number,
+  input: ReceiptOrWriteOffInput,
+  actor: ActorContext,
+  now: Date,
+): Movement {
+  return recordReceiptOrWriteOff(db, "write_off", productId, input, actor, now);
+}
+
+function recordReceiptOrWriteOff(
+  db: Db,
+  kind: "receipt" | "write_off",
+  productId: number,
+  { quantity, note }: ReceiptOrWriteOffInput,
   actor: ActorContext,
   now: Date,
 ): Movement {
@@ -54,11 +87,14 @@ export function recordReceipt(
   if (errors.length > 0) throw new ValidationError(errors);
   return writeAsActor(db, actor, ROLES, now, (tx, employee) => {
     const { stockLevel } = getProduct(tx, productId);
+    const stockLevelAfter =
+      kind === "receipt" ? stockLevel + quantity : stockLevel - quantity;
+    if (stockLevelAfter < 0) throw new InsufficientStockError(productId);
     const row = tx
       .insert(stockMovements)
       .values({
         productId,
-        kind: "receipt",
+        kind,
         quantity,
         note: trimmedNote ?? null,
         recordedBy: employee.id,
@@ -66,12 +102,7 @@ export function recordReceipt(
       })
       .returning()
       .get();
-    return {
-      ...row,
-      reason: null,
-      recordedBy: employee,
-      stockLevelAfter: stockLevel + quantity,
-    };
+    return { ...row, reason: null, recordedBy: employee, stockLevelAfter };
   });
 }
 
