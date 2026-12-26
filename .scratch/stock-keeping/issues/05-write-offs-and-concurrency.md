@@ -1,6 +1,6 @@
 # 05: Write-offs and concurrency
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 02 (Receipts and live stock levels)
 
