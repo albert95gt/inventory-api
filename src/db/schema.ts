@@ -49,7 +49,8 @@ export const sessions = sqliteTable(
 export const products = sqliteTable(
   "products",
   {
-    id: integer("id").primaryKey(),
+    /** AUTOINCREMENT: ids of deleted products are not reused (limits: ADR-0003). */
+    id: integer("id").primaryKey({ autoIncrement: true }),
     name: text("name").notNull(),
     /** Stored upper case, so the unique constraint ignores letter case. */
     sku: text("sku").notNull().unique(),

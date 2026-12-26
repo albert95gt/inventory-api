@@ -676,6 +676,39 @@ describe("products", () => {
       expect((await postProduct(valid, cookie)).status).toBe(201);
     });
 
+    it.each([
+      ["the same SKU", "MUG-1"],
+      ["another SKU", "MUG-2"],
+    ])(
+      "never gives the id of a deleted product to a new product with %s",
+      async (_case, sku) => {
+        const cookie = await loginAdmin();
+        await createProduct(cookie, { sku: "OTHER" });
+        const { id: deletedId } = await createProduct(cookie);
+        expect((await deleteProduct(deletedId, cookie)).status).toBe(204);
+
+        const created = await createProduct(cookie, { sku });
+
+        expect(created.id).not.toBe(deletedId);
+        const responses = [
+          await getPath(`/products/${deletedId}`, cookie),
+          await patchProduct(deletedId, { name: "Red mug" }, cookie),
+          await deleteProduct(deletedId, cookie),
+          await request(app)
+            .post(`/products/${deletedId}/receipts`)
+            .set("Content-Type", JSON_TYPE)
+            .set("Cookie", cookie)
+            .send(JSON.stringify({ quantity: 1 })),
+        ];
+        for (const res of responses) {
+          expect(res.status).toBe(404);
+          expect(res.body).toEqual({ error: "not_found" });
+        }
+        const view = await getPath(`/products/${created.id}`, cookie);
+        expect(view.body).toEqual(created);
+      },
+    );
+
     it("returns 409 for a product with a movement and keeps it", async () => {
       const cookie = await loginAdmin();
       const { id } = await createProduct(cookie);

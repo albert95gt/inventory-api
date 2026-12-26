@@ -106,7 +106,7 @@ An admin manages products: each has a name, an SKU, a unit (pieces only) and a r
 
 Generated with `drizzle-kit generate`; the migration is committed (ADR-0001).
 
-- `products`: `id` (integer primary key), `name` (text, not null), `sku` (text, not null, unique; stored upper case), `unit` (text enum, only `pcs`, not null), `reorder_point` (integer, not null), `created_at` (`timestamp_ms`, not null).
+- `products`: `id` (integer primary key with `AUTOINCREMENT`: the id of a product deleted after migration `0003` is never reused, so that a client that still holds it gets `404` and not a different product; there is no guarantee for ids freed before that migration, because the database holds no record of them, see ADR-0003), `name` (text, not null), `sku` (text, not null, unique; stored upper case), `unit` (text enum, only `pcs`, not null), `reorder_point` (integer, not null), `created_at` (`timestamp_ms`, not null).
 - `stock_movements`: `id` (integer primary key), `product_id` (foreign key to `products.id`, not null, indexed), `kind` (text enum `receipt` | `write_off` | `correction`, not null), `direction` (text enum `increase` | `decrease`, nullable), `quantity` (integer, not null), `note` (text, nullable), `corrects_movement_id` (foreign key to `stock_movements.id`, nullable), `recorded_by` (foreign key to `employees.id`, not null), `recorded_at` (`timestamp_ms`, not null).
 - `note` holds the optional note of a receipt or write-off and the required reason of a correction.
 - Database `CHECK` constraints as a second line of defence: `quantity > 0`; `direction` is not null exactly when `kind = 'correction'`; `note` is not null when `kind = 'correction'`; `reorder_point >= 0`.

@@ -18,6 +18,14 @@ The API now keeps stock for products (see `GLOSSARY.md`). Stock comes in through
 
 Rejected: editing or deleting movements. It would make the history unreliable and the recorded-by employee meaningless.
 
+### Product ids are never reused
+
+- The id of a product deleted after migration `0003` is never given to another product. A client that still holds the old id gets `404`, instead of changing, deleting or recording a movement for a different product.
+- `products.id` is therefore `INTEGER PRIMARY KEY AUTOINCREMENT`. Without `AUTOINCREMENT`, SQLite gives a new product the highest existing id plus one, which is the old id again after the product with the highest id is deleted.
+- Movements and employees are never deleted, so their ids do not need `AUTOINCREMENT`.
+- Limitation: there is no guarantee for products deleted before migration `0003`. The migration can only continue from the highest id that exists when it runs. Ids above it that were freed earlier can each be given to a new product once more, and with no products left the ids start at 1 again. Ids that were already reused stay as they are. The database holds no record of these ids: deleting a product leaves no trace, and only products without movements could be deleted, so the movements do not show them either.
+- The migration rebuilds `products` with foreign keys switched off. The foreign key check runs before the commit, in the same transaction as all pending migrations, so a violation rolls all of them back and the app does not start. Drizzle's `migrate()` commits by itself, so `runMigrations` reads the files with Drizzle's `readMigrationFiles` and runs the transaction itself, with the same `__drizzle_migrations` table.
+
 ### Stock level is derived, not stored
 
 - The stock level of a product is the sum of its movements (receipts and `increase` corrections add, write-offs and `decrease` corrections subtract). There is no stored stock column.
