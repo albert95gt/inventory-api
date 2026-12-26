@@ -1,6 +1,6 @@
 # 06: Corrections
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 03 (Movement history), 05 (Write-offs and concurrency)
 
