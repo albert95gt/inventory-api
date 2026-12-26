@@ -1,6 +1,6 @@
 # 02: Receipts and live stock levels
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 01 (Create and list products)
 
