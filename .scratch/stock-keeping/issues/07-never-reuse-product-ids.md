@@ -1,6 +1,6 @@
 # 07: Never reuse product ids
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 04 (Update and delete products)
 
