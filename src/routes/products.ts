@@ -3,6 +3,7 @@ import { currentActor } from "../http/require-auth.js";
 import { requireRole } from "../http/require-role.js";
 import {
   listMovements,
+  recordCorrection,
   recordReceipt,
   recordWriteOff,
   type Movement,
@@ -16,6 +17,7 @@ import {
   type Product,
 } from "../stock/products.js";
 import {
+  parseCorrectionBody,
   parseCreateProductBody,
   parseIdParam,
   parseProductPatchBody,
@@ -102,6 +104,19 @@ export function productsRouter({ db, now }: ProductsDeps): Router {
     const productId = parseIdParam(req.params.id);
     const input = parseReceiptOrWriteOffBody(req.body);
     const movement = recordWriteOff(
+      db,
+      productId,
+      input,
+      currentActor(res),
+      now(),
+    );
+    res.status(201).json(toMovementJson(movement));
+  });
+
+  router.post("/products/:id/corrections", requireRole("admin"), (req, res) => {
+    const productId = parseIdParam(req.params.id);
+    const input = parseCorrectionBody(req.body);
+    const movement = recordCorrection(
       db,
       productId,
       input,

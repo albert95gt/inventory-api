@@ -1,4 +1,4 @@
-import { asc, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import {
   ROLES,
@@ -9,12 +9,15 @@ import {
 } from "../db/schema.js";
 import {
   ValidationError,
+  checkCorrectsMovementId,
   checkNote,
   checkQuantity,
+  checkReason,
+  type CorrectionInput,
   type FieldError,
   type ReceiptOrWriteOffInput,
 } from "../validation.js";
-import { writeAsActor, type ActorContext } from "./actor.js";
+import { writeAsActor, type ActorContext, type Tx } from "./actor.js";
 import { getProduct, signedQuantity } from "./products.js";
 
 export interface Movement {
@@ -87,23 +90,112 @@ function recordReceiptOrWriteOff(
   if (errors.length > 0) throw new ValidationError(errors);
   return writeAsActor(db, actor, ROLES, now, (tx, employee) => {
     const { stockLevel } = getProduct(tx, productId);
-    const stockLevelAfter =
-      kind === "receipt" ? stockLevel + quantity : stockLevel - quantity;
-    if (stockLevelAfter < 0) throw new InsufficientStockError(productId);
-    const row = tx
-      .insert(stockMovements)
-      .values({
-        productId,
-        kind,
-        quantity,
-        note: trimmedNote ?? null,
-        recordedBy: employee.id,
-        recordedAt: now,
-      })
-      .returning()
-      .get();
-    return { ...row, reason: null, recordedBy: employee, stockLevelAfter };
+    return insertMovement(tx, stockLevel, employee, {
+      productId,
+      kind,
+      quantity,
+      note: trimmedNote ?? null,
+      recordedAt: now,
+    });
   });
+}
+
+/**
+ * Records a correction, which fixes a mistake without changing history. Trims
+ * the reason. Throws ProductNotFoundError for an unknown product,
+ * ValidationError when `correctsMovementId` is not a movement of the same
+ * product, and InsufficientStockError when a decrease would take more than the
+ * stock level. Needs an admin.
+ */
+export function recordCorrection(
+  db: Db,
+  productId: number,
+  { direction, quantity, reason, correctsMovementId }: CorrectionInput,
+  actor: ActorContext,
+  now: Date,
+): Movement {
+  const trimmedReason = reason.trim();
+  const errors = [
+    checkQuantity(quantity),
+    checkReason(trimmedReason),
+    correctsMovementId === undefined
+      ? undefined
+      : checkCorrectsMovementId(correctsMovementId),
+  ].filter((error): error is FieldError => error !== undefined);
+  if (errors.length > 0) throw new ValidationError(errors);
+  return writeAsActor(db, actor, ["admin"], now, (tx, employee) => {
+    const { stockLevel } = getProduct(tx, productId);
+    if (correctsMovementId !== undefined) {
+      const corrected = tx
+        .select({ id: stockMovements.id })
+        .from(stockMovements)
+        .where(
+          and(
+            eq(stockMovements.id, correctsMovementId),
+            eq(stockMovements.productId, productId),
+          ),
+        )
+        .get();
+      if (!corrected) {
+        throw new ValidationError([
+          {
+            field: "correctsMovementId",
+            message: "must be a movement of the same product",
+          },
+        ]);
+      }
+    }
+    return insertMovement(tx, stockLevel, employee, {
+      productId,
+      kind: "correction",
+      direction,
+      quantity,
+      note: trimmedReason,
+      correctsMovementId: correctsMovementId ?? null,
+      recordedAt: now,
+    });
+  });
+}
+
+/**
+ * Inserts a movement of any kind. Throws InsufficientStockError when it would
+ * make the stock level negative. `stockLevel` is the product's level before
+ * the movement, read in the same transaction.
+ */
+function insertMovement(
+  tx: Tx,
+  stockLevel: number,
+  employee: { id: number; username: string },
+  values: Omit<typeof stockMovements.$inferInsert, "id" | "recordedBy">,
+): Movement {
+  const { productId, kind, direction, quantity } = values;
+  // The same rule as `signedQuantity`, which applies it to stored movements.
+  const increases = kind === "receipt" || direction === "increase";
+  const stockLevelAfter = increases
+    ? stockLevel + quantity
+    : stockLevel - quantity;
+  if (stockLevelAfter < 0) throw new InsufficientStockError(productId);
+  const row = tx
+    .insert(stockMovements)
+    .values({ ...values, recordedBy: employee.id })
+    .returning()
+    .get();
+  return {
+    ...row,
+    ...toNoteAndReason(row),
+    recordedBy: employee,
+    stockLevelAfter,
+  };
+}
+
+/** The `note` column holds the reason of a correction. */
+function toNoteAndReason({
+  kind,
+  note,
+}: Pick<Movement, "kind" | "note">): Pick<Movement, "note" | "reason"> {
+  return kind === "correction"
+    ? { note: null, reason: note }
+    : { note, reason: null };
 }
 
 /**
@@ -124,5 +216,5 @@ export function listMovements(db: Db, productId: number): Movement[] {
     .where(eq(stockMovements.productId, productId))
     .orderBy(asc(stockMovements.id))
     .all()
-    .map((row) => ({ ...row, reason: null }));
+    .map((row) => ({ ...row, ...toNoteAndReason(row) }));
 }

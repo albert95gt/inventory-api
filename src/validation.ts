@@ -1,4 +1,11 @@
-import { ROLES, UNITS, type Role, type Unit } from "./db/schema.js";
+import {
+  DIRECTIONS,
+  ROLES,
+  UNITS,
+  type Direction,
+  type Role,
+  type Unit,
+} from "./db/schema.js";
 
 export interface FieldError {
   field: string;
@@ -393,6 +400,101 @@ export function parseReceiptOrWriteOffBody(
     throw new ValidationError(errors);
   }
   return { quantity, note };
+}
+
+export const REASON_MAX = 500;
+
+/** Checks a reason that is already trimmed. */
+export function checkReason(reason: string): FieldError | undefined {
+  const length = charLength(reason);
+  if (length < 1 || length > REASON_MAX) {
+    return {
+      field: "reason",
+      message: `must be 1-${REASON_MAX} characters after trimming`,
+    };
+  }
+  return undefined;
+}
+
+/** Checks the format only: whether the movement exists needs the database. */
+export function checkCorrectsMovementId(id: number): FieldError | undefined {
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return {
+      field: "correctsMovementId",
+      message: "must be a positive integer",
+    };
+  }
+  return undefined;
+}
+
+export interface CorrectionInput {
+  direction: Direction;
+  quantity: number;
+  reason: string;
+  /** The movement this correction fixes, if there is a single one. */
+  correctsMovementId?: number | undefined;
+}
+
+const CORRECTION_FIELDS = [
+  "direction",
+  "quantity",
+  "reason",
+  "correctsMovementId",
+] as const;
+
+function isDirection(value: unknown): value is Direction {
+  return (DIRECTIONS as readonly unknown[]).includes(value);
+}
+
+/**
+ * Validates a correction body and reports every invalid field at once. The
+ * reason is returned as sent: `recordCorrection` trims it, and also checks
+ * that the corrected movement exists.
+ */
+export function parseCorrectionBody(body: unknown): CorrectionInput {
+  if (!isPlainObject(body)) {
+    throw new ValidationError([
+      { field: "body", message: "must be a JSON object" },
+    ]);
+  }
+  const errors = checkUnknownFields(body, CORRECTION_FIELDS);
+  const { direction, quantity, reason, correctsMovementId } = body;
+  if (!isDirection(direction)) {
+    errors.push({
+      field: "direction",
+      message: `must be one of: ${DIRECTIONS.join(", ")}`,
+    });
+  }
+  if (typeof quantity !== "number") {
+    errors.push({ field: "quantity", message: "must be a number" });
+  } else {
+    const error = checkQuantity(quantity);
+    if (error) errors.push(error);
+  }
+  if (typeof reason !== "string") {
+    errors.push({ field: "reason", message: "must be a string" });
+  } else {
+    const error = checkReason(reason.trim());
+    if (error) errors.push(error);
+  }
+  const correctsMovementIdOk =
+    correctsMovementId === undefined || typeof correctsMovementId === "number";
+  if (!correctsMovementIdOk) {
+    errors.push({ field: "correctsMovementId", message: "must be a number" });
+  } else if (correctsMovementId !== undefined) {
+    const error = checkCorrectsMovementId(correctsMovementId);
+    if (error) errors.push(error);
+  }
+  if (
+    errors.length > 0 ||
+    !isDirection(direction) ||
+    typeof quantity !== "number" ||
+    typeof reason !== "string" ||
+    !correctsMovementIdOk
+  ) {
+    throw new ValidationError(errors);
+  }
+  return { direction, quantity, reason, correctsMovementId };
 }
 
 /**
