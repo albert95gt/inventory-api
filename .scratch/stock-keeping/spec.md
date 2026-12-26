@@ -1,6 +1,6 @@
 # Spec: Stock keeping
 
-Status: ready-for-agent
+Status: done
 
 Decisions: [ADR-0003](../../docs/adr/0003-stock-ledger.md), [ADR-0002](../../docs/adr/0002-employee-authentication.md) for authentication and access control. Vocabulary: [GLOSSARY.md](../../GLOSSARY.md).
 
