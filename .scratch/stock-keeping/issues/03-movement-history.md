@@ -1,6 +1,6 @@
 # 03: Movement history
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 02 (Receipts and live stock levels)
 
