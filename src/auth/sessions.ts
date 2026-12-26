@@ -9,7 +9,8 @@ export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 const TOKEN_BYTES = 32;
 
-function hashToken(token: string): string {
+/** SHA-256 (hex) of a raw session token: the session's id in `sessions`. */
+export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 

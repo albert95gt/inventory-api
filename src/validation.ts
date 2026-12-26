@@ -1,4 +1,4 @@
-import { ROLES, type Role } from "./db/schema.js";
+import { ROLES, UNITS, type Role, type Unit } from "./db/schema.js";
 
 export interface FieldError {
   field: string;
@@ -156,6 +156,118 @@ export function parseCreateEmployeeBody(body: unknown): NewEmployeeInput {
     throw new ValidationError(errors);
   }
   return { username, password, role };
+}
+
+export const PRODUCT_NAME_MAX = 200;
+export const SKU_MAX = 64;
+export const REORDER_POINT_MAX = 1_000_000;
+
+const SKU_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+/** Checks a product name that is already trimmed. */
+export function checkProductName(name: string): FieldError | undefined {
+  const length = charLength(name);
+  if (length < 1 || length > PRODUCT_NAME_MAX) {
+    return {
+      field: "name",
+      message: `must be 1-${PRODUCT_NAME_MAX} characters after trimming`,
+    };
+  }
+  return undefined;
+}
+
+/**
+ * Checks an SKU as sent, before upper-casing: some non-ASCII letters become
+ * ASCII in upper case. SKUs are not trimmed.
+ */
+export function checkSku(sku: string): FieldError | undefined {
+  if (sku.length > SKU_MAX || !SKU_PATTERN.test(sku)) {
+    return {
+      field: "sku",
+      message: `must be 1-${SKU_MAX} characters of A-Z, a-z, 0-9, ".", "_" or "-"`,
+    };
+  }
+  return undefined;
+}
+
+export function checkReorderPoint(
+  reorderPoint: number,
+): FieldError | undefined {
+  if (
+    !Number.isInteger(reorderPoint) ||
+    reorderPoint < 0 ||
+    reorderPoint > REORDER_POINT_MAX
+  ) {
+    return {
+      field: "reorderPoint",
+      message: `must be an integer from 0 to ${REORDER_POINT_MAX}`,
+    };
+  }
+  return undefined;
+}
+
+export interface NewProductInput {
+  name: string;
+  sku: string;
+  reorderPoint: number;
+  /** Defaults to `pcs`. */
+  unit?: Unit | undefined;
+}
+
+const CREATE_PRODUCT_FIELDS = ["name", "sku", "reorderPoint", "unit"] as const;
+
+function isUnit(value: unknown): value is Unit {
+  return (UNITS as readonly unknown[]).includes(value);
+}
+
+/**
+ * Validates a create-product body and reports every invalid field at once.
+ * The values are returned as sent: `createProduct` trims the name and
+ * upper-cases the SKU.
+ */
+export function parseCreateProductBody(body: unknown): NewProductInput {
+  if (!isPlainObject(body)) {
+    throw new ValidationError([
+      { field: "body", message: "must be a JSON object" },
+    ]);
+  }
+  const errors = checkUnknownFields(body, CREATE_PRODUCT_FIELDS);
+  const { name, sku, reorderPoint, unit } = body;
+  if (typeof name !== "string") {
+    errors.push({ field: "name", message: "must be a string" });
+  } else {
+    const error = checkProductName(name.trim());
+    if (error) errors.push(error);
+  }
+  if (typeof sku !== "string") {
+    errors.push({ field: "sku", message: "must be a string" });
+  } else {
+    const error = checkSku(sku);
+    if (error) errors.push(error);
+  }
+  if (typeof reorderPoint !== "number") {
+    errors.push({ field: "reorderPoint", message: "must be a number" });
+  } else {
+    const error = checkReorderPoint(reorderPoint);
+    if (error) errors.push(error);
+  }
+  const unitOk = unit === undefined || isUnit(unit);
+  if (!unitOk) {
+    errors.push({
+      field: "unit",
+      message: `must be one of: ${UNITS.join(", ")}`,
+    });
+  }
+  if (
+    errors.length > 0 ||
+    typeof name !== "string" ||
+    typeof sku !== "string" ||
+    typeof reorderPoint !== "number" ||
+    !unitOk
+  ) {
+    throw new ValidationError(errors);
+  }
+  return { name, sku, reorderPoint, unit };
 }
 
 /**

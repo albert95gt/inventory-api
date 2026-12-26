@@ -1,8 +1,9 @@
 import type { RequestHandler, Response } from "express";
 import { readSessionCookie } from "../auth/cookie.js";
-import { findSessionEmployee } from "../auth/sessions.js";
+import { findSessionEmployee, hashToken } from "../auth/sessions.js";
 import type { Db } from "../db/client.js";
 import type { EmployeeSummary } from "../employees/employees.js";
+import type { ActorContext } from "../stock/actor.js";
 
 /**
  * Rejects requests without a valid session with 401. Mounted once in
@@ -12,11 +13,12 @@ export function requireAuth(db: Db, now: () => Date): RequestHandler {
   return (req, res, next) => {
     const token = readSessionCookie(req);
     const employee = token ? findSessionEmployee(db, token, now()) : undefined;
-    if (!employee) {
+    if (!token || !employee) {
       res.status(401).json({ error: "unauthenticated" });
       return;
     }
     res.locals.employee = employee;
+    res.locals.sessionId = hashToken(token);
     next();
   };
 }
@@ -28,4 +30,13 @@ export function currentEmployee(res: Response): EmployeeSummary {
     throw new Error("currentEmployee() used on a route without requireAuth");
   }
   return employee;
+}
+
+/**
+ * The current employee and the id of the session that `requireAuth` accepted,
+ * for writes that check both again. Only valid after `requireAuth`.
+ */
+export function currentActor(res: Response): ActorContext {
+  const { id: employeeId } = currentEmployee(res);
+  return { employeeId, sessionId: res.locals.sessionId as string };
 }

@@ -3,7 +3,12 @@ import { Router } from "express";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import type { Db } from "../src/db/client.js";
-import { createAdmin } from "../src/employees/employees.js";
+import {
+  ActorNotAllowedError,
+  createAdmin,
+} from "../src/employees/employees.js";
+import { errorHandler } from "../src/http/errors.js";
+import { ActorSessionEndedError } from "../src/stock/actor.js";
 import { TEST_SCRYPT, createClock, createTestDb } from "./helpers.js";
 
 const PASSWORD = "correct horse battery";
@@ -184,6 +189,33 @@ describe("request pipeline", () => {
 
       expect(res.status).toBe(415);
       expect(res.body).toEqual(UNSUPPORTED);
+    });
+  });
+
+  // In one process a request cannot lose access between `requireAuth` and the
+  // write transaction, so a test route raises the errors.
+  describe("access lost during a request", () => {
+    it.each([
+      [
+        "ActorSessionEndedError",
+        new ActorSessionEndedError(1),
+        401,
+        "unauthenticated",
+      ],
+      ["ActorNotAllowedError", new ActorNotAllowedError(1), 403, "forbidden"],
+    ])("maps %s to its response", async (_name, error, status, code) => {
+      const target = app();
+      target.get("/raise", () => {
+        throw error;
+      });
+      // The handler inside createApp comes before this route.
+      target.use(errorHandler);
+      const cookie = await signIn(target);
+
+      const res = await request(target).get("/raise").set("Cookie", cookie);
+
+      expect(res.status).toBe(status);
+      expect(res.body).toEqual({ error: code });
     });
   });
 

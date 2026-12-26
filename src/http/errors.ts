@@ -5,6 +5,8 @@ import {
   EmployeeNotFoundError,
   UsernameTakenError,
 } from "../employees/employees.js";
+import { ActorSessionEndedError } from "../stock/actor.js";
+import { ProductNotFoundError, SkuTakenError } from "../stock/products.js";
 import { ValidationError } from "../validation.js";
 
 /** Client errors raised by the JSON body parser (`body-parser`), by type. */
@@ -29,11 +31,22 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     res.status(409).json({ error: "username_taken" });
     return;
   }
+  if (err instanceof SkuTakenError) {
+    res.status(409).json({ error: "sku_taken" });
+    return;
+  }
+  if (err instanceof ActorSessionEndedError) {
+    res.status(401).json({ error: "unauthenticated" });
+    return;
+  }
   if (err instanceof ActorNotAllowedError) {
     res.status(403).json({ error: "forbidden" });
     return;
   }
-  if (err instanceof EmployeeNotFoundError) {
+  if (
+    err instanceof EmployeeNotFoundError ||
+    err instanceof ProductNotFoundError
+  ) {
     res.status(404).json({ error: "not_found" });
     return;
   }

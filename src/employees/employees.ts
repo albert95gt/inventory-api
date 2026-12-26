@@ -46,12 +46,13 @@ export class EmployeeNotFoundError extends Error {
 }
 
 /**
- * The acting employee is no longer an active admin. Raised by the re-check
- * inside the deactivation transaction.
+ * The acting employee may not do this. Raised by the re-check inside a write
+ * transaction: at deactivation when they are no longer an active admin, and
+ * at stock writes when they do not have the role the write needs.
  */
 export class ActorNotAllowedError extends Error {
   constructor(id: number) {
-    super(`Employee ${id} is no longer an active admin.`);
+    super(`Employee ${id} is not allowed to do this.`);
     this.name = "ActorNotAllowedError";
   }
 }

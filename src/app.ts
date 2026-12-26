@@ -8,6 +8,7 @@ import { requireJsonContentType } from "./http/require-json.js";
 import { loginRouter, sessionRouter } from "./routes/auth.js";
 import { employeesRouter } from "./routes/employees.js";
 import { healthRouter } from "./routes/health.js";
+import { productsRouter } from "./routes/products.js";
 
 export interface AppOptions {
   /** Clock. Defaults to the system time. */
@@ -41,6 +42,7 @@ export function createApp(db: Db, options: AppOptions = {}): Express {
   app.use(requireAuth(db, deps.now));
   app.use(sessionRouter(deps));
   app.use(employeesRouter(deps));
+  app.use(productsRouter(deps));
   // Mount new routers above this line: the error handler must stay last,
   // or errors from those routers bypass it.
   app.use(errorHandler);

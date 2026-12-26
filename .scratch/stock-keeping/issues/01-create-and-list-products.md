@@ -28,3 +28,14 @@ An admin creates a product with a name, an SKU, a unit and a reorder point. Ever
 - [ ] Seam 2, `createProduct`: a deactivated admin, a deleted or expired session, a session of another employee, and an admin demoted to keeper all fail with the right error and create nothing. A keeper's real session gets `ActorNotAllowedError`. A deactivated admin with a taken SKU gets `ActorSessionEndedError`, not `SkuTakenError`.
 - [ ] Error precedence (seam 1): a keeper with an invalid body to `POST /products` gets `403`; a request without a session and with an invalid body gets `401`.
 - [ ] The migration is generated with `drizzle-kit generate` and committed.
+
+## Comments
+
+### Checked against the installed versions (2026-12-26)
+
+`drizzle-orm` 0.45.4, `better-sqlite3` 13.2.0.
+
+- **`IMMEDIATE` transaction:** `db.transaction(fn, { behavior: "immediate" })`. Drizzle passes `behavior` on to `better-sqlite3`'s own `.immediate()`; without the option it is `deferred`. Checked with two connections to one file: while the first is inside an empty `immediate` transaction, `BEGIN IMMEDIATE` on the second fails with `SQLITE_BUSY`; with a `deferred` one it succeeds. A nested `tx.transaction()` is a savepoint and takes no `behavior`.
+- **Busy timeout:** `better-sqlite3` defaults to 5,000 ms (`lib/database.js`; `PRAGMA busy_timeout` on a `createDb` connection returns 5000). This is adequate, because write transactions here are short and synchronous, so `createDb` does not set it.
+
+Later stock writes should use `writeAsActor` in `src/stock/actor.ts`: it opens the `IMMEDIATE` transaction and does the access re-check first.
