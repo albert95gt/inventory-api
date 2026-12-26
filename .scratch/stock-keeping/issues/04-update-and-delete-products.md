@@ -1,6 +1,6 @@
 # 04: Update and delete products
 
-Status: ready-for-agent
+Status: done
 
 Blocked by: 02 (Receipts and live stock levels)
 
